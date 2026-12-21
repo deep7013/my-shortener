@@ -1,12 +1,15 @@
 # My Shortener
 
-## Railway
+## Free deployment with Render and Neon
 
-1. Create a project from deep7013/my-shortener and select the ui-deploy branch. The service uses railway.toml.
-2. Add PostgreSQL and set DATABASE_URL on the web service using a reference to PostgreSQL's private connection URL. Use a fresh database. Startup creates missing tables but does not migrate an existing schema.
-3. Generate a strong random SECRET_KEY in the host's secret manager and keep it stable. Set COOKIE_SECURE=1. For persistent rate limits add Redis and reference REDIS_URL. Without Redis limits reset on restart and apply per process.
-4. Generate an HTTPS domain for the web service. Test creating and opening a link in a separate browser. Check it again after a redeploy.
-5. Optional Google login requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET with the HTTPS callback path /auth/google/callback. Password reset requires SMTP_USER and SMTP_PASS for Gmail SMTP and outbound access to port 465.
+Use a Render workspace without a payment method and a Neon Free organization. Stop if asked to add billing details, upgrade or accept a trial.
+
+1. Create a fresh Neon Free PostgreSQL project. Keep the pooled connection string with SSL enabled private.
+2. In Render create a Blueprint from deep7013/my-shortener on branch ui-deploy. Select render.yaml. Verify the only resource is one Free web service.
+3. Supply the Neon connection string in the Render DATABASE_URL secret field. Render generates SECRET_KEY. Startup creates tables in a fresh database.
+4. Check the assigned HTTPS address. Create a short link and open it in a separate browser. Verify it again after a restart.
+
+Render Free sleeps after 15 idle minutes. Free quotas can interrupt service. Rate limits are in memory and reset on restart. Render Free blocks external SMTP ports, so Gmail password recovery is unavailable. Google login needs separate OAuth credentials.
 
 Before opening to a large audience, add abuse reporting and malicious destination screening, review click data retention (IP addresses and user agents), and configure database backups. Audit existing guest links if the old login flow was used. Ownership cannot reliably be recovered from current rows alone.
 

@@ -291,10 +291,12 @@ def whoami():
     })
 
 
-if os.getenv("RAILWAY_ENVIRONMENT") and not os.getenv("DATABASE_URL"):
+if (os.getenv("RENDER") or os.getenv("RAILWAY_ENVIRONMENT")) and not os.getenv("DATABASE_URL"):
     raise RuntimeError("Connect PostgreSQL and set DATABASE_URL before deployment")
 database_url = os.getenv("DATABASE_URL", "sqlite:///shortener.db")
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url.replace("postgres://", "postgresql://", 1)
+if database_url.startswith(("postgres://", "postgresql://")):
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)

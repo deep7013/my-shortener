@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: my-shortener
+    runtime: python
+    branch: ui-deploy
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: >-
+      python -c 'from app import app, db; app.app_context().push(); db.create_all()'
+      && gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 wsgi:app
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
