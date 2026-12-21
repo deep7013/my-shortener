@@ -15,4 +15,4 @@ Before opening to a large audience, add abuse reporting and malicious destinatio
 
 ## Local checks
 
-Use Python 3.12 in a virtual environment and install requirements.txt. Run python check_shortener.py for disposable SQLite tests. For local development set SECRET_KEY to a random value and run python app.py. The default local database is instance/shortener.db.
+Use Python 3.12 in a virtual environment and install requirements.txt. Run python -m tests.check_shortener for disposable SQLite tests. For local development set SECRET_KEY to a random value and run python app.py. The default local database is instance/shortener.db.

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Shortener · Short links and QR codes</title>
+<style>*{box-sizing:border-box}
+body{margin:0;background:#f6f8ef;color:#123e34;font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+header,.brand,nav,.row{display:flex;align-items:center;gap:12px}
+header{max-width:1160px;margin:auto;justify-content:space-between;padding:26px 5%;flex-wrap:wrap}
+a,.link-btn,summary{color:#15674e;cursor:pointer;font-weight:600}
+.brand{font-size:21px;letter-spacing:-1px;text-decoration:none;color:inherit}
+button,input{font:inherit;border-radius:12px;padding:14px 18px;border:0}
+button{background:transparent;font-weight:650;color:inherit;cursor:pointer;white-space:nowrap}
+#signup-btn,.primary-btn,#copy-btn{background:#16493c;color:white}
+button:hover,summary:hover{opacity:.82}
+button:disabled{cursor:wait}
+main{width:min(730px,92%);margin:clamp(55px,12vh,140px) auto;text-align:center}
+h1{font-size:clamp(40px,7vw,76px);letter-spacing:-.065em;line-height:1.1;margin:0}
+em{font-family:Georgia,serif;background:linear-gradient(transparent 67%,#cefa81 67% 93%,transparent 93%)}
+main>p,small{color:#516c62;overflow-wrap:anywhere}
+main>p{font-size:clamp(16px,2vw,19px);margin:18px auto 36px}
+section,.modal{background:white;border:1px solid #dae5dc;border-radius:24px;box-shadow:0 14px 40px #153e3210;text-align:left;padding:clamp(18px,4vw,34px);margin-bottom:20px}
+label{font-weight:650;display:block;flex:1;font-size:15px}
+input{background:#fafbf8;min-width:0;width:100%;border:1px solid #bdcdc5;font-weight:400;font-size:16px}
+:focus-visible{outline:3px solid #57a17b;outline-offset:2px}
+.row,label input,.modal input{margin-top:10px}
+summary{font-size:14px;margin-top:20px}
+#result:not(:empty){border-top:1px solid #ddd;padding-top:18px;margin-top:20px;overflow-wrap:anywhere}
+.error{color:#a42727}
+.overlay{position:fixed;inset:0;background:#08292088;display:grid;place-items:center;padding:16px;overflow:auto}
+.hidden{display:none}
+.modal{max-width:410px;text-align:center}
+.close-btn{float:right;font-size:22px;padding:0 8px}
+.modal .primary-btn{width:100%;margin:16px auto}
+@media(max-width:630px){header{justify-content:center;padding:18px}nav{font-size:14px;gap:6px;flex-wrap:wrap;justify-content:center}nav button{padding:10px}.row{flex-direction:column;align-items:stretch}main{margin-top:42px}}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#"><svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#16493c"/><path d="M18 13l2-2a7 7 0 0110 10l-3 3m-5 3-2 2a7 7 0 01-10-10l3-3m2 9 10-10" stroke="#ceff76" stroke-width="3.5" stroke-linecap="round"/></svg>My Shortener</a>
+  <strong style="background:#cefa81;padding:7px 16px;border-radius:22px">Offline demo</strong>
+</header>
+<main>
+  <h1>Long link, <em>cut short.</em></h1>
+  <p>Try a custom alias and see how your link will look.</p>
+  <section>
+    <form id="shorten-form">
+      <label for="url">Destination URL</label>
+      <div class="row"><input type="text" inputmode="url" id="url" value="https://example.org/events/annual-design-conference" placeholder="https://example.com/your-long-link" maxlength="2048" required>
+      <button class="primary-btn">Shorten link</button></div>
+      <details><summary>Customize link</summary>
+        <div class="row">
+          <label>Custom alias<input id="vanity" pattern="[a-zA-Z0-9_\-]{3,30}" title="3–30 letters, digits, underscores or hyphens" placeholder="my-event"></label>
+          <label>Expires in days<input type="number" min="1" id="expires" placeholder="Never"></label>
+        </div>
+      </details>
+    </form>
+    <div id="result" role="status"></div>
+  </section>
+  <small id="user-info">Sample links work only on this page. No data leaves your browser.</small>
+</main>
+<script>const byId = id => document.getElementById(id);
+byId("shorten-form").onsubmit = event => {
+  event.preventDefault();
+  const result = byId("result");
+  const value = byId("url").value.trim();
+  let destination;
+  try {
+    destination = new URL(value.includes("://") ? value : "https://" + value);
+    if (!["http:", "https:"].includes(destination.protocol) || !destination.hostname.includes(".") ||
+        destination.username || destination.password || /\s/.test(value)) throw Error();
+  } catch {
+    result.textContent = "Enter a valid website address.";
+    return;
+  }
+  const alias = byId("vanity").value || Math.random().toString(36).slice(2,10);
+  const days = byId("expires").value;
+  result.innerHTML = '<b>Sample short link</b><div class="row"><input readonly aria-label="Sample link"><button type="button">Copy sample</button></div><p></p><small></small>';
+  const input = result.querySelector("input");
+  input.value = "https://short.example/" + alias;
+  result.querySelector("p").textContent = "Destination → " + destination.href;
+  result.querySelector("small").textContent = days ? "Expires in " + days + " day(s)" : "No expiry";
+  const button = result.querySelector("button");
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(input.value); button.textContent = "Copied!"; }
+    catch { input.select(); button.textContent = "Copy manually"; }
+  };
+};
+</script></body></html>

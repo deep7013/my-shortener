@@ -4,6 +4,24 @@ Create short links with optional custom aliases and expiration dates. Copy a lin
 
 The app runs on Flask and SQLAlchemy. Local development uses SQLite by default. The [Render Blueprint](render.yaml) runs Gunicorn with a PostgreSQL database supplied by Neon. Password recovery uses Brevo's HTTPS email API.
 
+## Preview and engineering guides
+
+![My Shortener homepage](docs/demo/home-1280.png)
+
+[Mobile screenshot](docs/demo/home-390.png) · [Offline sample](docs/demo/index.html)
+
+Download the sample HTML and open it locally, or run `make demo` and visit http://127.0.0.1:5517. It uses reserved example addresses and creates no public redirects. Rebuild it with `python scripts/build_demo.py` after homepage changes.
+
+| Guide | What it covers |
+| --- | --- |
+| [High-level design](docs/HLD.md) | Services, trust boundaries and failure modes |
+| [Low-level design](docs/LLD.md) | Modules, API contracts and request sequences |
+| [Database design](docs/DATABASE.md) | Entity relationships, constraints and schema changes |
+| [Operations](docs/OPERATIONS.md) | Testing, security and rollback |
+| [Deployment](docs/DEPLOY.md) | Free hosting prerequisites and environment setup |
+
+Application code lives under `shortener/`. Use `tests/` for regression checks, `database/` for SQL, and `scripts/` for development utilities. Historical scripts under `scripts/legacy/` are reference material only.
+
 ## Run locally
 
 Use Python 3.12 and Git. In a macOS or Linux terminal, run these commands.
@@ -70,8 +88,8 @@ The Blueprint generates `SECRET_KEY` and enables secure cookies. Keep that key s
 - Register with an inbox you control. Choose **Login → Forgot password?** and request a code. Enter the six-digit code and a new password within ten minutes. Confirm the new password works.
 - Each reset requires a fresh email code. Five incorrect attempts invalidate it. A successful reset consumes it. If no message arrives, check spam, Brevo transactional logs, sender approval and the Render environment variables.
 
-Render Free can sleep after 15 idle minutes, delaying the next redirect. Quotas can interrupt service. In-memory request limits reset on restart. Review [deployment notes](DEPLOY.md) for abuse prevention, backups and click data retention before public promotion.
+Render Free can sleep after 15 idle minutes, delaying the next redirect. Quotas can interrupt service. In-memory request limits reset on restart. Review [deployment notes](docs/DEPLOY.md) for abuse prevention, backups and click data retention before public promotion.
 
 ## Run checks
 
-With the virtual environment active, run `python check_shortener.py`. The checks use disposable SQLite storage and simulated email delivery. They cover redirects, QR generation, guest link ownership and password resets. Test the real Neon and Brevo connections separately after deployment.
+With the virtual environment active, run `python -m tests.check_shortener`. The checks use disposable SQLite storage and simulated email delivery. They cover redirects, QR generation, guest link ownership and password resets. Test the real Neon and Brevo connections separately after deployment.

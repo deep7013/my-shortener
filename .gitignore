@@ -4,3 +4,8 @@ __pycache__/
 shortener.db
 .env
 .env.*
+
+.venv/
+instance/
+*.sqlite*
+!.env.example

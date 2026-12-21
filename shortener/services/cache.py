@@ -1,7 +1,8 @@
 # cache.py
-import os
 import logging
+import os
 from datetime import datetime, timezone
+
 import redis
 
 # ---------- Logging ----------
@@ -20,9 +21,11 @@ redis_client = redis.Redis(
 # Cap TTL to 30 days unless expiry is sooner
 MAX_TTL_SECONDS = 30 * 24 * 3600
 
+
 def _key(slug: str) -> str:
     """Namespaced Redis key for a short URL."""
     return f"slug:{slug}"
+
 
 def get_cached_url(slug: str):
     try:
@@ -35,6 +38,7 @@ def get_cached_url(slug: str):
     except Exception as e:
         logger.error(f"[CACHE ERROR] get slug={slug}: {e}")
         return None
+
 
 def set_cached_url(slug: str, long_url: str, expires_at=None):
     """
@@ -55,6 +59,7 @@ def set_cached_url(slug: str, long_url: str, expires_at=None):
         logger.debug(f"[CACHE SET] slug={slug} ttl={ttl}")
     except Exception as e:
         logger.error(f"[CACHE ERROR] set slug={slug}: {e}")
+
 
 def invalidate_cached_keys(slug: str | None, short: str | None = None):
     try:
