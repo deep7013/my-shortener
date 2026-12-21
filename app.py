@@ -7,11 +7,7 @@ import re
 import os
 
 load_dotenv()
-assert os.getenv("GOOGLE_CLIENT_ID"), "GOOGLE_CLIENT_ID not loaded"
-assert os.getenv("GOOGLE_CLIENT_SECRET"), "GOOGLE_CLIENT_SECRET not loaded"
-
-print("CLIENT ID OK:", os.getenv("GOOGLE_CLIENT_ID"))
-
+GOOGLE_ENABLED = bool(os.getenv("GOOGLE_CLIENT_ID") and os.getenv("GOOGLE_CLIENT_SECRET"))
 
 import io
 import qrcode
@@ -51,8 +47,6 @@ from flask_jwt_extended import JWTManager
 from functools import wraps
 from flask import redirect
 
-print("SMTP USER:", os.getenv("SMTP_USER"))
-print("SMTP PASS LOADED:", bool(os.getenv("SMTP_PASS")))
 from utils.email import send_email
 
 
@@ -80,7 +74,7 @@ logger = logging.getLogger(__name__)
 
 # ---------- App & DB config ----------
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY")  # dev only
+app.secret_key = os.environ["SECRET_KEY"]
 # ---------------- JWT Cookie Config ----------------
 from datetime import timedelta
 
@@ -88,12 +82,21 @@ app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(days=7)
 
 app.config["JWT_TOKEN_LOCATION"] = ["cookies"]
 app.config["JWT_ACCESS_COOKIE_NAME"] = "access_token_cookie"
-app.config["JWT_COOKIE_SECURE"] = False          # True in HTTPS
+app.config["JWT_COOKIE_SECURE"] = os.getenv("RAILWAY_ENVIRONMENT") is not None or os.getenv("COOKIE_SECURE") == "1"
 app.config["JWT_COOKIE_SAMESITE"] = "Lax"
 app.config["JWT_COOKIE_CSRF_PROTECT"] = False    # enable later
 from flask_jwt_extended import JWTManager
 from flask import redirect, url_for
 jwt = JWTManager(app)
+
+@app.before_request
+def check_origin():
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/"):
+            abort(403)
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            abort(403)
+
 @jwt.unauthorized_loader
 def unauthorized(reason):
     return jsonify({
@@ -143,15 +146,6 @@ def get_optional_user_id():
 from authlib.common.security import generate_token
 from flask import session
 from sqlalchemy import func
-@app.route("/test-email")
-def test_email():
-    ok = send_email(
-        to_email="YOUR_PERSONAL_EMAIL@gmail.com",
-        subject="SMTP Test from My Shortener",
-        body="If you received this, SMTP is fully integrated 🎉"
-    )
-
-    return "EMAIL SENT ✅" if ok else "EMAIL FAILED ❌"
 @app.route("/dashboard")
 @jwt_required()
 def dashboard():
@@ -204,6 +198,8 @@ def logout():
     return response
 @app.route("/login/google")
 def login_google():
+    if not GOOGLE_ENABLED:
+        abort(404)
     nonce = generate_token(16)
     session["google_nonce"] = nonce
 
@@ -272,20 +268,6 @@ def admin_delete_user(user_id):
         "deleted_user_id": user_id
     }), 200
 
-@app.route("/auth/success")
-def auth_success():
-    token = request.args.get("token")
-    if not token:
-        return "Missing token", 400
-
-    return f"""
-    <h2>Login Successful</h2>
-    <p><b>JWT:</b></p>
-    <textarea style="width:90%;height:120px">{token}</textarea>
-    """
-
-
-
 oauth.register(
     name="github",
     client_id=os.getenv("GITHUB_CLIENT_ID"),
@@ -309,13 +291,10 @@ def whoami():
     })
 
 
-app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg2://shortener_user:root@localhost:5432/shortener",
-)
-print("DB URL USED BY FLASK:", app.config["SQLALCHEMY_DATABASE_URI"])
-
-
+if os.getenv("RAILWAY_ENVIRONMENT") and not os.getenv("DATABASE_URL"):
+    raise RuntimeError("Connect PostgreSQL and set DATABASE_URL before deployment")
+database_url = os.getenv("DATABASE_URL", "sqlite:///shortener.db")
+app.config["SQLALCHEMY_DATABASE_URI"] = database_url.replace("postgres://", "postgresql://", 1)
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
@@ -326,7 +305,7 @@ app.wsgi_app = ProxyFix(
     app.wsgi_app,
     x_for=1,
     x_proto=1,
-    x_host=1,
+    x_host=0,
     x_prefix=1
 )
 
@@ -341,6 +320,7 @@ try:
 
     limiter = Limiter(
     key_func=rate_limit_key,
+    storage_uri=os.getenv("REDIS_URL", "memory://"),
     app=app,
     default_limits=[]
 )
@@ -565,12 +545,18 @@ def normalize_and_validate_url(raw_url: str):
     if not raw_url:
         return None, "URL cannot be empty"
 
-    # Add https:// if missing
+    if len(raw_url) > 2048 or re.search(r"[\s\\\x00-\x1f]", raw_url):
+        return None, "Enter a valid URL without spaces"
+    if "://" in raw_url and not raw_url.startswith(("http://", "https://")):
+        return None, "Only HTTP and HTTPS links are supported"
     if not (raw_url.startswith("http://") or raw_url.startswith("https://")):
         raw_url = "https://" + raw_url
 
     try:
         parsed = urlparse(raw_url)
+        if not parsed.hostname or "." not in parsed.hostname or parsed.username is not None:
+            return None, "Enter a domain like example.com"
+        _ = parsed.port
     except Exception:
         return None, "URL format is invalid"
 
@@ -636,7 +622,7 @@ class Link(db.Model):
     def is_expired(self):
         if self.expires_at is None:
             return False
-        return self.expires_at <= now_utc()
+        return self.expires_at <= datetime.now(self.expires_at.tzinfo or timezone.utc).replace(tzinfo=self.expires_at.tzinfo)
 class ClickEvent(db.Model):
     id = db.Column(db.Integer, primary_key=True)
 
@@ -684,9 +670,7 @@ def verify_otp(otp, otp_hash):
     return argon2.verify(otp, otp_hash)
 # ---------- Helpers ----------
 def build_short_url(slug: str) -> str:
-    scheme = request.headers.get("X-Forwarded-Proto", request.scheme)
-    host = request.headers.get("X-Forwarded-Host", request.host)
-    return f"{scheme}://{host}/{slug}"
+    return request.host_url + slug
 
 def generate_unique_slug(base_slug: str) -> str:
     slug = base_slug
@@ -723,37 +707,17 @@ def upsert_link_for_long_url(
         db.session.commit()
         return link, None
 
-    # ✅ Reuse ONLY if same user
-    if owner_id:
-        existing = (
-            Link.query
-            .filter_by(long=long_url, owner_id=owner_id)
-            .order_by(Link.created_at.desc())
-            .first()
-        )
-        if existing and not existing.is_expired():
-            return existing, None
-
-    # Create new link
-    link = Link(
-        long=long_url,
-        expires_at=expires_at,
-        owner_id=owner_id
-    )
+    slug = generate_unique_slug(secrets.token_urlsafe(6))
+    link = Link(long=long_url, expires_at=expires_at, owner_id=owner_id,
+                slug=slug, short=slug)
     db.session.add(link)
     db.session.commit()
-
-    slug = encode_base62(link.id)
-    link.slug = slug
-    link.short = slug
-    db.session.commit()
-
     return link, None
 
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", google_enabled=GOOGLE_ENABLED)
 
 
 
@@ -815,15 +779,19 @@ def api_shorten():
     user_id = get_jwt_identity()
 
     data = request.get_json()
-    if not data or "long_url" not in data:
+    if not isinstance(data, dict) or "long_url" not in data:
         return jsonify({"error": "long_url is required"}), 400
 
     raw_url = data.get("long_url")
+    if not isinstance(raw_url, str) or not isinstance(data.get("vanity") or "", str):
+        return jsonify(error="Invalid URL or alias"), 400
     vanity_slug = (data.get("vanity") or "").strip() or None
     expires_days = data.get("expires_days")
 
     # ✅ SLUG VALIDATION (SAFE)
     if vanity_slug:
+        if "/" + vanity_slug in {rule.rule for rule in app.url_map.iter_rules()}:
+            return jsonify(error="This alias is reserved"), 400
         if not re.fullmatch(r"[a-zA-Z0-9_-]{3,30}", vanity_slug):
             return jsonify({
                 "error": "Slug must be 3–30 chars and contain only letters, numbers, - or _"
@@ -837,7 +805,7 @@ def api_shorten():
     if expires_days is not None:
         try:
             d = int(expires_days)
-            if d < 0:
+            if d < 1:
                 raise ValueError
             expires_at = now_utc() + timedelta(days=d)
         except Exception:
@@ -868,20 +836,10 @@ def api_shorten():
 # ---------- Redirect ----------
 @app.route("/<key>")
 def follow(key):
-    # 1) Try cache first (HOT PATH)
-    cached_url = get_cached_url(key)
-    if cached_url:
-        return redirect(cached_url)
-
-    # 2) Cache miss → DB lookup
     link = Link.query.filter(or_(Link.slug == key, Link.short == key)).first()
 
     if not link or link.is_expired():
-        invalidate_cached_keys(key, key)
         abort(404)
-
-    # 3) Populate cache
-    set_cached_url(key, link.long, link.expires_at)
 
     # 4) Update analytics counters (existing logic)
     try:
@@ -1044,7 +1002,7 @@ def admin_set_expiry(link_id):
     if link:
         try:
             d = int(days)
-            if d < 0:
+            if d < 1:
                 raise ValueError("Negative expiry not allowed")
             link.expires_at = now_utc() + timedelta(days=d)
             db.session.commit()
@@ -1063,7 +1021,7 @@ def admin_set_expiry(link_id):
 def signup():
     data = request.get_json(silent=True) or {}
 
-    email = data.get("email")
+    email = (data.get("email") or "").strip().lower()
     password = data.get("password")
 
     if not email or not password:
@@ -1084,6 +1042,7 @@ def signup():
     set_access_cookies(response, access_token)   # ✅ THIS LINE FIXES IT
     return response, 201
 @app.route("/api/auth/login", methods=["POST"])
+@limiter.limit("15 per minute")
 def login():
     data = request.get_json() or {}
 
@@ -1092,14 +1051,8 @@ def login():
 
     user = User.query.filter_by(email=email).first()
 
-    if not user or not user.check_password(password):
+    if not user or not user.password_hash or not user.check_password(password):
         return jsonify({"error": "Invalid credentials"}), 401
-
-    # 🔑 Claim unowned links
-    Link.query.filter_by(owner_id=None).update(
-        {"owner_id": user.id}
-    )
-    db.session.commit()
 
     access_token = create_access_token(identity=str(user.id))
     response = jsonify({"msg": "Login successful"})
@@ -1160,6 +1113,6 @@ if __name__ == "__main__":
     app.run(
         host="127.0.0.1",
         port=5000,
-        debug=True,
+        debug=False,
         use_reloader=False
     )

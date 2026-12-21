@@ -36,7 +36,7 @@ async function loadAuthState() {
     const user = await res.json();
 
     // ✅ LOGGED IN
-    userInfo.innerHTML = `👋 ${user.email}`;
+    userInfo.textContent = `👋 ${user.email}`;
 
     if (user.role === "admin") {
       authActions.innerHTML = `
@@ -207,42 +207,46 @@ async function handleShorten(e) {
     expires_days: document.getElementById("expires").value || null
   };
 
-  const res = await fetch("/api/shorten", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(payload)
-  });
-
-  const data = await res.json();
-
-  if (!res.ok) {
-    alert(data.message || data.error || "Shorten failed");
-    return;
+  const result = document.getElementById("result");
+  const button = e.currentTarget.querySelector("button");
+  button.disabled = true;
+  result.className = "";
+  result.textContent = "Creating link…";
+  try {
+    const res = await fetch("/api/shorten", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      result.className = "error";
+      result.textContent = data.message || data.error || "Try again later.";
+      return;
+    }
+    result.innerHTML = `<label for="short-url">Your short link</label>
+      <div class="row"><input id="short-url" readonly>
+      <button id="copy-btn">Copy link</button><a download>Download QR</a></div>`;
+    const input = result.querySelector("input");
+    input.value = data.short_url;
+    result.querySelector("a").href = "/qr/" + encodeURIComponent(data.slug);
+    const copy = result.querySelector("button");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(input.value);
+        copy.textContent = "Copied!";
+      } catch {
+        input.select();
+        copy.textContent = "Copy manually";
+      }
+    };
+  } catch {
+    result.textContent = "Could not create the link. Please try again.";
+  } finally {
+    button.disabled = false;
   }
-
-  document.getElementById("result").innerHTML = `
-    <div class="link">
-      <input id="short-url" value="${data.short_url}" readonly />
-      <button id="copy-btn">Copy</button>
-    </div>
-  `;
-
-  document.getElementById("copy-btn").onclick = copyLink;
 }
 
-/*************************************************
- * 📋 COPY LINK
- *************************************************/
-function copyLink() {
-  const input = document.getElementById("short-url");
-  navigator.clipboard.writeText(input.value);
-  alert("Copied to clipboard");
-}
-
-/*************************************************
- * 🚪 LOGOUT
- *************************************************/
 function logout() {
   window.location.href = "/logout";
 }

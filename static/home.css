@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8ef;color:#123e34;font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+header,.brand,nav,.row{display:flex;align-items:center;gap:12px}
+header{max-width:1160px;margin:auto;justify-content:space-between;padding:26px 5%;flex-wrap:wrap}
+a,.link-btn,summary{color:#15674e;cursor:pointer;font-weight:600}
+.brand{font-size:21px;letter-spacing:-1px;text-decoration:none;color:inherit}
+button,input{font:inherit;border-radius:12px;padding:14px 18px;border:0}
+button{background:transparent;font-weight:650;color:inherit;cursor:pointer;white-space:nowrap}
+#signup-btn,.primary-btn,#copy-btn{background:#16493c;color:white}
+button:hover,summary:hover{opacity:.82}
+button:disabled{cursor:wait}
+main{width:min(730px,92%);margin:clamp(55px,12vh,140px) auto;text-align:center}
+h1{font-size:clamp(40px,7vw,76px);letter-spacing:-.065em;line-height:1.1;margin:0}
+em{font-family:Georgia,serif;background:linear-gradient(transparent 67%,#cefa81 67% 93%,transparent 93%)}
+main>p,small{color:#516c62;overflow-wrap:anywhere}
+main>p{font-size:clamp(16px,2vw,19px);margin:18px auto 36px}
+section,.modal{background:white;border:1px solid #dae5dc;border-radius:24px;box-shadow:0 14px 40px #153e3210;text-align:left;padding:clamp(18px,4vw,34px);margin-bottom:20px}
+label{font-weight:650;display:block;flex:1;font-size:15px}
+input{background:#fafbf8;min-width:0;width:100%;border:1px solid #bdcdc5;font-weight:400;font-size:16px}
+:focus-visible{outline:3px solid #57a17b;outline-offset:2px}
+.row,label input,.modal input{margin-top:10px}
+summary{font-size:14px;margin-top:20px}
+#result:not(:empty){border-top:1px solid #ddd;padding-top:18px;margin-top:20px;overflow-wrap:anywhere}
+.error{color:#a42727}
+.overlay{position:fixed;inset:0;background:#08292088;display:grid;place-items:center;padding:16px;overflow:auto}
+.hidden{display:none}
+.modal{max-width:410px;text-align:center}
+.close-btn{float:right;font-size:22px;padding:0 8px}
+.modal .primary-btn{width:100%;margin:16px auto}
+@media(max-width:630px){header{justify-content:center;padding:18px}nav{font-size:14px;gap:6px;flex-wrap:wrap;justify-content:center}nav button{padding:10px}.row{flex-direction:column;align-items:stretch}main{margin-top:42px}}
