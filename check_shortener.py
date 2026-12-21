@@ -28,3 +28,40 @@ with app.app_context():
     link = Link.query.filter_by(slug=key).one()
     assert link.owner_id is None and link.clicks == 2
 print("Shortener checks passed")
+
+from unittest.mock import patch
+from app import PasswordResetOTP, now_utc
+from datetime import timedelta
+import re
+
+client.get("/logout")
+assert client.get("/forgot").status_code == 200
+email = payload["email"]
+password = secrets.token_urlsafe()
+def reset(code):
+    return client.post("/api/auth/reset-password", json={
+        "email": email, "new_password": password, "otp": code
+    }).status_code
+
+with patch.dict(os.environ, BREVO_API_KEY="fake", BREVO_SENDER_EMAIL="test@example.org"), \
+        patch("utils.email.requests.post") as send:
+    send.return_value.status_code = 201
+    def issue():
+        assert client.post("/api/auth/forgot-password", json={"email": email}).status_code == 200
+        return re.search(r"\d{6}", send.call_args.kwargs["json"]["textContent"]).group()
+    code = issue()
+    assert reset(None) == 400
+    for _ in range(5):
+        assert reset("000000") == 400
+    assert reset(code) == 400
+    code = issue()
+    with app.app_context():
+        PasswordResetOTP.query.update({"expires_at": now_utc() - timedelta(seconds=1)})
+        db.session.commit()
+    assert reset(code) == 400
+    code = issue()
+    assert reset(code) == 200
+    assert reset(code) == 400
+    assert client.post("/api/auth/login", json=payload).status_code == 401
+    assert client.post("/api/auth/login", json=dict(email=email, password=password)).status_code == 200
+print("Email reset checks passed with mocked delivery")

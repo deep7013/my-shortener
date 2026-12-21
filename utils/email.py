@@ -1,26 +1,21 @@
 import os
-import smtplib
-from email.message import EmailMessage
-from dotenv import load_dotenv
+import requests
 
-load_dotenv()
 
-def send_email(to_email: str, subject: str, body: str):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = os.getenv("SMTP_FROM")
-    msg["To"] = to_email
-    msg.set_content(body)
-
+def send_email(to_email: str, subject: str, body: str) -> bool:
     try:
-        with smtplib.SMTP(os.getenv("SMTP_HOST"), int(os.getenv("SMTP_PORT"))) as server:
-            server.starttls()
-            server.login(
-                os.getenv("SMTP_USER"),
-                os.getenv("SMTP_PASS")
-            )
-            server.send_message(msg)
-            return True
-    except Exception as e:
-        print("❌ EMAIL ERROR:", e)
+        response = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": os.environ["BREVO_API_KEY"]},
+            json={
+                "sender": {"email": os.environ["BREVO_SENDER_EMAIL"], "name": "My Shortener"},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "textContent": body,
+            },
+            timeout=8,
+            allow_redirects=False,
+        )
+        return response.status_code == 201
+    except (KeyError, requests.RequestException):
         return False

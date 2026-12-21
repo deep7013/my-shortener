@@ -360,170 +360,73 @@ def ratelimit_handler(e):
         "error": "RATE_LIMIT",
         "message": "Too many requests. Try later."
     }), 429
-import smtplib
-from email.message import EmailMessage
 
-def send_otp_email(to_email, otp):
-    msg = EmailMessage()
-    msg["Subject"] = "Password Reset OTP"
-    msg["From"] = os.getenv("SMTP_USER")
-    msg["To"] = to_email
-    msg.set_content(f"""
-Your OTP is: {otp}
 
-This OTP expires in 10 minutes.
-If you did not request this, ignore this email.
-""")
+def reset_email():
+    data = request.get_json(silent=True)
+    email = data.get("email") if isinstance(data, dict) else None
+    return email.strip().lower() if isinstance(email, str) else ""
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(
-            os.getenv("SMTP_USER"),
-            os.getenv("SMTP_PASS")
-        )
-        server.send_message(msg)
-@app.route("/api/auth/forgot-password", methods=["POST"])
+
+@app.post("/api/auth/forgot-password")
+@limiter.limit("8 per hour")
+@limiter.limit("3 per hour", key_func=reset_email)
 def forgot_password():
-    data = request.get_json() or {}
-    email = data.get("email")
+    email = reset_email()
+    if not email or len(email) > 120:
+        return jsonify(error="Enter your email address."), 400
+    if not os.getenv("BREVO_API_KEY") or not os.getenv("BREVO_SENDER_EMAIL"):
+        return jsonify(error="Email recovery is unavailable."), 503
 
+    user = User.query.filter_by(email=email).with_for_update().first()
+    if user and user.password_hash:
+        code = generate_otp()
+        PasswordResetOTP.query.filter_by(email=email, used=False).update({"used": True})
+        db.session.add(PasswordResetOTP(
+            email=email, otp_hash=hash_otp(code),
+            expires_at=now_utc() + timedelta(minutes=10)
+        ))
+        if not send_email(user.email, "My Shortener password reset",
+                          f"Your code is {code}. It expires in 10 minutes. "
+                          "Do not share it. Ignore this email if you did not request it."):
+            db.session.rollback()
+            logger.warning("Password reset email delivery failed")
+        else:
+            db.session.commit()
+    return jsonify(message="If you have a password account, check your inbox and spam folder for a six-digit code.")
+
+
+@app.post("/api/auth/reset-password")
+@limiter.limit("12 per hour")
+def reset_password():
+    email = reset_email()
     if not email:
-        return jsonify({"error": "Email required"}), 400
+        return jsonify(error="Email required."), 400
+    data = request.get_json()
+    password = data.get("new_password")
+    code = data.get("otp")
+    if not isinstance(password, str) or not 8 <= len(password) <= 128:
+        return jsonify(error="Use 8 to 128 characters for your password."), 400
+    if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code):
+        return jsonify(error="Enter the six-digit email code."), 400
 
-    user = User.query.filter_by(email=email).first()
-
-    # Always respond same (security)
-    if not user:
-        return jsonify({"message": "If email exists, OTP sent"}), 200
-
-    if not user.password_hash:
-        return jsonify({
-            "error": "GOOGLE_ACCOUNT",
-            "message": "This account uses Google Sign-In"
-        }), 400
-    PasswordResetOTP.query.filter_by(
-    email=email,
-    used=False
-    ).update({ "used": True })
-    db.session.commit()
-
-    # ✅ 1. Generate OTP
-    otp = generate_otp()
-
-    # ✅ 2. Store OTP hash
-    record = PasswordResetOTP(
-        email=email,
-        otp_hash=hash_otp(otp),
-        expires_at=now_utc() + timedelta(minutes=10)
-    )
-    db.session.add(record)
-    db.session.commit()
-
-    # ✅ 3. Send email
-    ok = send_email(
-        to_email=email,
-        subject="Password Reset OTP",
-        body=f"""
-Your OTP is: {otp}
-
-This OTP expires in 10 minutes.
-If you did not request this, ignore this email.
-"""
-    )
-
-    if not ok:
-        return jsonify({"error": "EMAIL_FAILED"}), 500
-
-    return jsonify({"message": "OTP sent"}), 200
-
-
-
-
-@app.route("/api/auth/verify-otp", methods=["POST"])
-@limiter.limit("5 per hour")
-def verify_otp_route():
-    data = request.get_json() or {}
-
-    email = data.get("email")
-    otp = (data.get("otp") or "").strip()
-
-
-    record = PasswordResetOTP.query.filter_by(
-        email=email,
-        used=False
-    ).order_by(PasswordResetOTP.created_at.desc()).first()
-
-    if not record:
-        return jsonify({"error": "Invalid OTP"}), 400
-
-    if record.expires_at < now_utc():
-        return jsonify({"error": "OTP expired"}), 400
-
-    if record.attempts >= 5:
-        return jsonify({"error": "Too many attempts"}), 429
-
-    if not verify_otp(otp, record.otp_hash):
+    user = User.query.filter_by(email=email).with_for_update().first()
+    record = (PasswordResetOTP.query.filter_by(email=email)
+              .order_by(PasswordResetOTP.id.desc()).with_for_update().first())
+    if (not user or not user.password_hash or not record or record.used
+            or record.attempts >= 5 or record.expires_at <= now_utc()):
+        return jsonify(error="Code invalid or expired. Request a new code."), 400
+    if not verify_otp(code, record.otp_hash):
         record.attempts += 1
         db.session.commit()
-        return jsonify({"error": "Invalid OTP"}), 400
+        return jsonify(error="Incorrect code. Request a new one after five failed attempts."), 400
 
     record.used = True
+    record.verified_at = now_utc()
+    user.set_password(password)
     db.session.commit()
+    return jsonify(message="Password updated. Sign in with your new password.")
 
-    return jsonify({"message": "OTP verified"}), 200
-from flask_jwt_extended import create_access_token, set_access_cookies
-from datetime import timedelta
-
-@app.route("/api/auth/reset-password", methods=["POST"])
-@limiter.limit("3 per hour")
-def reset_password():
-    data = request.get_json(silent=True) or {}
-
-    email = (data.get("email") or "").strip().lower()
-    new_password = data.get("new_password")
-
-    if not email or not new_password:
-        return jsonify({"error": "Email and new password required"}), 400
-
-    if len(new_password) < 8:
-        return jsonify({"error": "Password must be at least 8 characters"}), 400
-
-    # ✅ OTP must be verified FIRST
-    record = (
-        PasswordResetOTP.query
-        .filter_by(email=email, used=True)
-        .order_by(PasswordResetOTP.created_at.desc())
-        .first()
-    )
-
-    if not record:
-        return jsonify({"error": "OTP not verified"}), 400
-
-    # ✅ User must exist
-    user = User.query.filter_by(email=email).first()
-    if not user:
-        return jsonify({"error": "User not found"}), 404
-
-    # ✅ Set new password (argon2)
-    user.set_password(new_password)
-
-    # ✅ Invalidate ALL OTPs for this email (security)
-    PasswordResetOTP.query.filter_by(email=email).update({"used": True})
-
-    db.session.commit()
-
-    # ✅ Create JWT
-    access_token = create_access_token(
-        identity=str(user.id),
-        expires_delta=timedelta(days=7)
-    )
-
-    # ✅ Set JWT cookie (THIS IS CRITICAL)
-    response = jsonify({
-        "message": "Password reset successful"
-    })
-    set_access_cookies(response, access_token)
-
-    return response, 200
 
 # ---------- Base62 encoding ----------
 ALPHABET = string.digits + string.ascii_lowercase + string.ascii_uppercase

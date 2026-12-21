@@ -99,6 +99,7 @@ function setAuthMode(mode) {
   forgot.classList.add("hidden");
 
   if (mode === "login") {
+    forgot.classList.remove("hidden");
     title.innerText = "Login";
     submit.innerText = "Login";
     toggle.innerText = "New user? Create account";
@@ -118,12 +119,12 @@ document.getElementById("auth-toggle")?.addEventListener("click", () => {
  *************************************************/
 document.getElementById("auth-submit")?.addEventListener("click", async () => {
   const email = document.getElementById("auth-email").value.trim();
-  const password = document.getElementById("auth-password").value.trim();
+  const password = document.getElementById("auth-password").value;
   const error = document.getElementById("auth-error");
   const forgot = document.getElementById("forgot-wrap");
 
   error.classList.add("hidden");
-  forgot.classList.add("hidden");
+  forgot.classList.toggle("hidden", authMode !== "login");
 
   if (!email || !password) {
     error.innerText = "Email and password required";
@@ -165,28 +166,6 @@ document.getElementById("auth-submit")?.addEventListener("click", async () => {
 /*************************************************
  * 🔁 FORGOT PASSWORD
  *************************************************/
-document.getElementById("forgot-btn")?.addEventListener("click", async () => {
-  const email = document.getElementById("auth-email").value.trim();
-  if (!email) {
-    alert("Enter email first");
-    return;
-  }
-
-  const res = await fetch("/api/auth/forgot-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email })
-  });
-
-  const data = await res.json();
-
-  if (!res.ok && data.error === "GOOGLE_ACCOUNT") {
-    window.location.href = "/login/google";
-    return;
-  }
-
-  alert("OTP sent to your email");
-});
 const forgotBtn = document.getElementById("forgot-btn");
 
 if (forgotBtn) {
